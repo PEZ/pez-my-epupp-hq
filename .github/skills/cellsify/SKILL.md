@@ -62,7 +62,7 @@ Clicks and pointer events need PEZ: ask him to click, then check the result with
 - **The open project carries REPL cells before you evaluate.** `evaluate` rejects with "No REPL cells answered" when they are missing or their timer has died; reload and push a project built with `add-repl-cells`. The REPL cells take X9Y10 and X10Y10 of the var sheet, so keep project cells off those two.
 - **`evaluate` reads.** It answers one form per tick (100 ms). Forms travel as printed text, so they hold only readable data. State changes go through actions or `push!`.
 - **Cells that other cells read stay error-free.** A formula reading an erroring cell errors too, and a timer that reads one stops for good. Recover with reload and push.
-- **Large boards use one canvas.** Grid templates cost about 1 ms per cell per update, so a 100 by 100 grid crawls. One `:canvas` control with `:on-pointer-down` runs Life at 100 by 100 at full timer speed.
+- **Big boards are fast on one canvas.** When you want real cells, give the grid its values with a `:data` template and let each cell's format read only `L0`, so a step recomputes only the cells that changed. Keep cell formats from reading a value that changes every step, and prefer one action that writes one value over many `:set` actions. The numbers are in [references/protocol.md](./references/protocol.md); `life-cells-project` in `live-tampers/cellsify_life.cljs` is the worked example.
 - **Collections are formula inputs.** Plain inputs parse only scalars; `"=#{[1 2]}"` holds a set, `"#{[1 2]}"` does not.
 - **Scittle is not full ClojureScript.** It has no `swap-vals!`, for example. Check in the REPL before relying on a core function.
 

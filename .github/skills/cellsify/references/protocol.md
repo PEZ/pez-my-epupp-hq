@@ -74,6 +74,10 @@ cellsify
 - **Timers survive an import.** They keep ticking against the new project. Reloading the frame stops them.
 - **The app loads its project late after a reload**, up to about 11 seconds, and overwrites anything imported meanwhile. The frame starts with an empty project named "New Project"; `reload-user-content!` polls `pull` until the name is something else.
 - **Importing directly leaves the app's project navigation out of sync** with what the frame shows.
-- **Grid templates cost about 1 ms per cell per update.**
+- **Every formula that recomputes costs about 1.3 ms**, however little it does. A grid whose cells all read a changing value recomputes every cell: a 20 by 20 Game of Life board that reads `board` in each cell manages under one step a second.
+- **Cells whose inputs did not change are skipped.** Give a grid its values with a `:data` template and let each cell's format read only `L0`; a step then recomputes only the cells that flipped. Applying changed `:data` still costs, so such a board steps every 200 to 300 ms at 20 by 20, and a timer faster than that makes it stutter.
+- **Each action is its own transaction.** Setting 20 cells with 20 `:set` actions recomputes everything that depends on them 20 times. Prefer one action that writes one value.
+- **A nested grid inside a template cell is rebuilt whenever that cell recomputes**, which costs more than it saves.
+- **One canvas control is cheap**: a 20 by 20 Life on a canvas steps every 50 ms, and 100 by 100 keeps up with a 150 ms timer.
 - **Actions only fire from events**: clicks, pointer events, and timer ticks. Nothing outside the frame can click inside it.
 - **A crash or a stuck frame** recovers with `reload-user-content!`.
