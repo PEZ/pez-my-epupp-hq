@@ -5,8 +5,9 @@
 ;; Game of Life as a Cellsify project. The board is a set of live [x y] in a
 ;; named cell, a timer steps it while `running` is true, and a click on the
 ;; board toggles a cell. The board is drawn either on one canvas or as a grid of
-;; cells. Cells recompute on every step, about 1.6 ms each, so the cell board
-;; suits small sizes: 20 by 20 runs about 1.4 generations a second.
+;; cells. Each recomputed cell costs about 1.3 ms, so the grid gets its values
+;; from the board as data and each cell's format reads only its own value. A
+;; step then recomputes only the cells that flipped.
 
 (def sheet-id 1)
 
@@ -87,13 +88,16 @@
               :row-min-height 0
               :virtual true
               :lazy true
-              :templates [{:type :cell
-                           :cells {[:format] '{:style {:background-color (if (contains? board [X Y]) "#1e293b" "#ffffff")}
-                                               :on-pointer-down [{:set 'board
-                                                                  :value (fn [_]
-                                                                           (str "=" (pr-str (if (contains? board [X Y])
-                                                                                              (disj board [X Y])
-                                                                                              (conj board [X Y])))))}]}}}]}})
+              :templates [{:data (mapv (fn [y] (mapv (fn [x] (contains? board [x y])) (range 1 (inc size))))
+                                       (range 1 (inc size)))
+                           :rows-start-at 1}
+                          {:type :cell
+                           :cells {[:format] '{:display ""
+                                               :style {:background-color (if L0 "#1e293b" "#ffffff")}
+                                               :on-pointer-down [{:update 'board
+                                                                  :formula (fn [b]
+                                                                             (let [c [X Y]]
+                                                                               (if (contains? b c) (disj b c) (conj b c))))}]}}}]}})
 
 (defn- add-cells-board [project {:keys [cell-px]}]
   (c/set-input project
@@ -132,10 +136,12 @@
                                                 :cell-px 7})))
   (c/save! "game-of-life")
 
+  ;; Steps that take longer than the interval make the board stutter. 20 by 20
+  ;; steps take about 270 ms, so 400 ms keeps an even pace.
   (c/push-new! (c/add-repl-cells (life-cells-project {:board (into glider (r-pentomino 20))
                                                       :running? false
                                                       :size 20
-                                                      :interval 150
+                                                      :interval 400
                                                       :cell-px 16})))
 
   ;; Reloading the user content frame stops timers left by earlier pushes
