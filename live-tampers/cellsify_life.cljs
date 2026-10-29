@@ -117,7 +117,75 @@
 (defn life-cells-project
   "Returns a Game of Life project with a `size` by `size` board of cells."
   [opts]
-  (add-cells-board (life-sheet "game-of-life-cells" opts) opts))
+  (add-cells-board (life-sheet (:project-name opts "game-of-life-cells") opts) opts))
+
+;; Other takes on the cell board, kept for comparison
+
+(def reading-board-cells-format
+  ;; Every cell reads board, so every cell recomputes on each step
+  (assoc-in cells-board-format [:control :templates]
+            '[{:type :cell
+               :cells {[:format] '{:style {:background-color (if (contains? board [X Y]) "#1e293b" "#ffffff")}
+                                   :on-pointer-down [{:set 'board
+                                                      :value (fn [_]
+                                                               (str "=" (pr-str (if (contains? board [X Y])
+                                                                                  (disj board [X Y])
+                                                                                  (conj board [X Y])))))}]}}}]))
+
+(defn life-cells-reading-board-project
+  "Returns a Game of Life project whose board cells each read the whole board."
+  [{:keys [cell-px] :as opts}]
+  (c/set-input (life-sheet (:project-name opts "game-of-life-cells-reading-board") opts)
+               (c/coord sheet-id :f [[1 2]])
+               (c/formula (walk/postwalk-replace {'PX cell-px} reading-board-cells-format))))
+
+(def own-state-cells-format
+  ;; A click flips the cell's own value, so only that cell recomputes
+  (assoc-in cells-board-format [:control :templates]
+            '[{:type :cell
+               :cells {[:format] '{:display ""
+                                   :style {:background-color (if L0 "#1e293b" "#ffffff")}
+                                   :on-pointer-down [{:update 'L0 :formula not}]}}}]))
+
+;; From a toolbar cell, L0<D1 is the board cell below the toolbar
+(def own-state-cell-target '(fn [[x y]] (symbol (str "L0<D1>X" x "Y" y))))
+
+(defn- own-state-board-formula [size]
+  (c/formula (list 'set (list 'for ['[y row] (list 'map-indexed 'vector (symbol (str "L0<D1>X1Y1:X" size "Y" size)))
+                                    '[x alive] '(map-indexed vector row)
+                                    :when 'alive]
+                              '[(inc x) (inc y)]))))
+
+(defn- own-state-timer-format [interval]
+  (c/formula {:control {:type :timer
+                        :interval interval
+                        :repeat true
+                        :stop '(not running)
+                        :on-tick (list 'let ['next (list step-board 'board) 'target own-state-cell-target]
+                                       '(conj (vec (concat (for [c (remove board next)] {:set (target c) :value true})
+                                                           (for [c (remove next board)] {:set (target c) :value false})))
+                                              {:update 'generation :formula inc}))}}))
+
+(def ^:private own-state-clear-format
+  (c/formula {:control {:type :button
+                        :text "Clear"
+                        :on-click (list 'let ['target own-state-cell-target]
+                                        '(conj (vec (for [c board] {:set (target c) :value false}))
+                                               {:set 'generation :formula (fn [_] 0)}))}}))
+
+(defn life-cells-own-state-project
+  "Returns a Game of Life project whose board cells hold their own alive value. The board is read from the cells,
+   and each step sets the cells that flip, one action per cell."
+  [{:keys [board size interval cell-px] :as opts}]
+  (as-> (life-sheet (:project-name opts "game-of-life-cells-own-state") opts) project
+    (c/set-input project (toolbar-coord :v 3) (own-state-board-formula size))
+    (c/set-input project (toolbar-coord :f 4) (own-state-timer-format interval))
+    (c/set-input project (toolbar-coord :f 2) own-state-clear-format)
+    (c/set-input project (c/coord sheet-id :f [[1 2]])
+                 (c/formula (walk/postwalk-replace {'PX cell-px} own-state-cells-format)))
+    (reduce (fn [project [x y]] (c/set-input project (c/coord sheet-id :v [[1 2] [x y]]) "true"))
+            project
+            board)))
 
 (def glider #{[3 1] [4 2] [2 3] [3 3] [4 3]})
 
@@ -143,6 +211,15 @@
                                                       :size 20
                                                       :interval 400
                                                       :cell-px 16})))
+
+  ;; Takes saved for comparison. Times are for 20 by 20.
+  (def take-opts {:board (into glider (r-pentomino 20)) :running? false :size 20 :interval 400 :cell-px 16})
+  ;; Faster on average, but steps longer than 150 ms make it stutter
+  (c/push-new! (c/add-repl-cells (life-cells-project (assoc take-opts :interval 150 :project-name "game-of-life-cells-150ms"))))
+  ;; About 0.6 generations a second: all 400 cells recompute on every step
+  (c/push-new! (c/add-repl-cells (life-cells-reading-board-project (assoc take-opts :interval 150))))
+  ;; About 550 ms a step: each :set is its own transaction that recomputes board and the timer
+  (c/push-new! (c/add-repl-cells (life-cells-own-state-project (assoc take-opts :interval 150))))
 
   ;; Reloading the user content frame stops timers left by earlier pushes
   (-> (c/reload-user-content!)
