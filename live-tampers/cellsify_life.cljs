@@ -3,8 +3,10 @@
             [pez.cellsify :as c]))
 
 ;; Game of Life as a Cellsify project. The board is a set of live [x y] in a
-;; named cell. One canvas draws the live cells, a click on it toggles a cell,
-;; and a timer steps the board while `running` is true.
+;; named cell, a timer steps it while `running` is true, and a click on the
+;; board toggles a cell. The board is drawn either on one canvas or as a grid of
+;; cells. Cells recompute on every step, about 1.6 ms each, so the cell board
+;; suits small sizes: 20 by 20 runs about 1.4 generations a second.
 
 (def sheet-id 1)
 
@@ -75,30 +77,70 @@
                (c/coord sheet-id :f [[1 2]])
                (c/formula (walk/postwalk-replace {'PX cell-px} board-format))))
 
-(defn life-project
-  "Returns a Game of Life project with a `size` by `size` board."
-  [opts]
-  (-> (c/new-project "game-of-life")
+(def cells-board-format
+  '{:control {:type :grid
+              :rows size
+              :columns size
+              :column-width PX
+              :row-height PX
+              :column-min-width 0
+              :row-min-height 0
+              :virtual true
+              :lazy true
+              :templates [{:type :cell
+                           :cells {[:format] '{:style {:background-color (if (contains? board [X Y]) "#1e293b" "#ffffff")}
+                                               :on-pointer-down [{:set 'board
+                                                                  :value (fn [_]
+                                                                           (str "=" (pr-str (if (contains? board [X Y])
+                                                                                              (disj board [X Y])
+                                                                                              (conj board [X Y])))))}]}}}]}})
+
+(defn- add-cells-board [project {:keys [cell-px]}]
+  (c/set-input project
+               (c/coord sheet-id :f [[1 2]])
+               (c/formula (walk/postwalk-replace {'PX cell-px} cells-board-format))))
+
+(defn- life-sheet [project-name opts]
+  (-> (c/new-project project-name)
       (c/add-sheet {:sheet-id sheet-id :sheet-name "Life" :rows 2 :columns 1})
-      (add-toolbar opts)
-      (add-board opts)))
+      (add-toolbar opts)))
+
+(defn life-project
+  "Returns a Game of Life project with a `size` by `size` board drawn on a canvas."
+  [opts]
+  (add-board (life-sheet "game-of-life" opts) opts))
+
+(defn life-cells-project
+  "Returns a Game of Life project with a `size` by `size` board of cells."
+  [opts]
+  (add-cells-board (life-sheet "game-of-life-cells" opts) opts))
 
 (def glider #{[3 1] [4 2] [2 3] [3 3] [4 3]})
 
-(def r-pentomino #{[51 50] [52 50] [50 51] [51 51] [51 52]})
+(defn r-pentomino
+  "Returns an R-pentomino near the middle of a `size` by `size` board."
+  [size]
+  (let [m (quot size 2)]
+    #{[(inc m) m] [(+ m 2) m] [m (inc m)] [(inc m) (inc m)] [(inc m) (+ m 2)]}))
 
 (comment
   ;; Creates game-of-life in the app's project list, pushes the game there, and saves it
-  (c/push-new! (c/add-repl-cells (life-project {:board (into glider r-pentomino)
+  (c/push-new! (c/add-repl-cells (life-project {:board (into glider (r-pentomino 100))
                                                 :running? false
                                                 :size 100
                                                 :interval 150
                                                 :cell-px 7})))
   (c/save! "game-of-life")
 
+  (c/push-new! (c/add-repl-cells (life-cells-project {:board (into glider (r-pentomino 20))
+                                                      :running? false
+                                                      :size 20
+                                                      :interval 150
+                                                      :cell-px 16})))
+
   ;; Reloading the user content frame stops timers left by earlier pushes
   (-> (c/reload-user-content!)
-      (.then #(c/push! (c/add-repl-cells (life-project {:board (into glider r-pentomino)
+      (.then #(c/push! (c/add-repl-cells (life-project {:board (into glider (r-pentomino 100))
                                                         :running? false
                                                         :size 100
                                                         :interval 150
