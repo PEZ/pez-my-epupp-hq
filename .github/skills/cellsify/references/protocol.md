@@ -69,6 +69,8 @@ cellsify
 - Opening a project from the project list asks to switch projects and lose any unsaved data; Load opens the saved version from the app's storage. About a second after Load the app sends `:load-project`, and the user content frame answers with `:sheets-updated`. `open-project!` drives this after reloading user content.
 - A project renamed in the app keeps its old name inside: the card says "CSV", the project's meta says "csv-flexible". Wait for messages, not for the name, when opening one. `save!` compares the two names, so it refuses to save a renamed project.
 - The welcome page lists Import Project as a paid-subscription feature. `push!` uses the same `:import-project` message.
+- At every page load the app shows its Terms and Conditions and waits for "Agree and continue" before it shows the project list or the user content frame. It keeps the agreement only in memory. Leave agreeing to PEZ.
+- Project > Delete has no action behind it; Cellsify can't delete projects yet. The app stores saved projects in IndexedDB `user-data`, store `keyvaluepairs`: the key `projects` holds the project list as EDN, `[{:name ... :id #uuid ...} ...]`, and each project sits under its id. The same store holds `system-settings`, with PEZ's API key; never read it. The project list also shows Cellsify's example projects, such as CSV, and the "welcome" loaded after a reload; those are not in the store. `delete-projects!` in `live-tampers/cellsify_playground.cljs` deletes saved projects, then reloads the page, because the app keeps the project list in memory and writes it back when it saves.
 
 ## How the user content frame behaves
 

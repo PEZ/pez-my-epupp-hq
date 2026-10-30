@@ -4,6 +4,51 @@
 ;; The pez.cellsify API tried on the app's current project. Evaluate the forms in
 ;; the comment block one at a time.
 
+;; Cellsify can't delete projects yet; Project > Delete does nothing. The app
+;; keeps saved projects in the browser's IndexedDB: the project list under the key
+;; "projects", and each project under its id. Deleting writes only those keys.
+;; The same store holds "system-settings" with secrets, which nothing here reads.
+
+(defn- store-request
+  "Resolves with the result of the request that `(f store)` returns, run in a transaction of `mode` on the app's
+   store, once the transaction completes."
+  [mode f]
+  (js/Promise.
+   (fn [resolve reject]
+     (let [open (.open js/indexedDB "user-data")]
+       (set! (.-onerror open) #(reject (.-error open)))
+       (set! (.-onsuccess open)
+             (fn []
+               (let [db (.-result open)
+                     tx (.transaction db "keyvaluepairs" mode)
+                     request (f (.objectStore tx "keyvaluepairs"))]
+                 (set! (.-oncomplete tx) #(do (.close db) (resolve (.-result request))))
+                 (set! (.-onabort tx) #(do (.close db) (reject (.-error tx)))))))))))
+
+(defn saved-projects
+  "Returns a promise of the projects saved in this browser, {:name :id} in the project list's order. Cellsify's
+   example projects are not saved there."
+  []
+  (.then (store-request "readonly" #(.get % "projects"))
+         #(if % (c/read-edn %) [])))
+
+(defn ^:async delete-projects!
+  "Deletes the saved projects with `ids` from the app's storage, then reloads the page so that the app can't write
+   its old project list back. Resolves with the deleted projects."
+  [ids]
+  (let [projects (await (saved-projects))
+        doomed? (comp (set (map str ids)) str :id)
+        deleted (filterv doomed? projects)]
+    (when-not (= (count (set ids)) (count deleted))
+      (throw (js/Error. (str "Not deleting: only " (count deleted) " of " (count (set ids)) " ids are saved projects"))))
+    (await (store-request "readwrite"
+                          (fn [store]
+                            (doseq [{:keys [id]} deleted]
+                              (.delete store (str id)))
+                            (.put store (pr-str (filterv (complement doomed?) projects)) "projects"))))
+    (js/setTimeout #(js/location.reload) 500)
+    deleted))
+
 (comment
   ;; Which project is this?
 
@@ -58,6 +103,14 @@
       (.then #(c/push! (c/set-input % (c/coord 1 :v [[1 1]]) "hello"))))
   ;; Saves into the app's current project. A project renamed in the app is refused; save it with the app's button.
   (c/save! (c/current-project-name))
+
+  ;; Delete saved projects
+
+  (saved-projects)
+  ;; Pick the ones to delete by id; several can share a name. The page reloads afterwards, and the REPL with it.
+  ;; After every page load the app asks you to agree to its terms before it shows anything.
+  (-> (saved-projects)
+      (.then #(->> % (filter (comp #{"push-new-test"} :name)) (map :id) delete-projects!)))
 
   ;; Answer :api-server actions in the project's cells
 

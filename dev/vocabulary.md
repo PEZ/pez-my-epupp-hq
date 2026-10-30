@@ -32,7 +32,9 @@ Cellsify is a Scittle spreadsheet at cellsify.com. `pez.cellsify` (`userscripts/
 
 - **the app** — the top frame at `cellsify.com/app`: menus and project navigation. Epupp and `pez.cellsify` run here.
 - **user content frame** — the cross-origin frame on `cellsify-usercontent.com`. The grid lives there and formulas are evaluated there. The app and the user content frame talk over `postMessage`.
-- **project list** — the app's list of saved projects, one card per project.
+- **project list** — the app's list of projects, one card per project. It shows the saved projects and Cellsify's example projects.
+- **saved project** — a project the app has saved in this browser's storage (IndexedDB `user-data`). The key `projects` holds the list of saved projects, and each project is stored under its id.
+- **example project** — a project that ships with Cellsify, such as CSV, CRM, or Conj-2026-slides. The project list shows them, but they are not saved in the browser, so they can't be deleted. "welcome", the project the app loads after a reload, is not saved there either.
 - **current project** — the project the app saves into, a name and an id the app keeps. It is the expanded card in the project list.
 - **open project** — the project the user content frame has open. Push replaces it. It reaches the app's current project only when saved.
 - **project** — what Cellsify opens, imports, and exports. In `pez.cellsify` a project is data: `:project/version`, `:project/meta`, `:project/inputs`.
@@ -70,3 +72,10 @@ Cellsify is a Scittle spreadsheet at cellsify.com. `pez.cellsify` (`userscripts/
 - **REPL cells** — two cells in the var sheet that let the editor evaluate forms inside Cellsify: a timer at X9Y10 and the eval cell at X10Y10. Every tick the timer sends an `:api-server` request carrying the eval cell's value. The library answers with the next queued form as a formula input, and the timer's `:on-response` writes it into the eval cell. `add-repl-cells` returns a project with the REPL cells. `evaluate` takes a form and returns a promise of its value as evaluated in the user content frame. Named refs work in the form.
 - **eval cell** — the REPL cell that holds the form being evaluated. The library writes a formula that calls `cellsify/eval` inside a `try`, and the eval cell's value becomes `[id [:ok value]]` or `[id [:err message]]`. The next tick sends that value back, which settles the promise from `evaluate`.
 - **add REPL cells** — giving the open project the REPL cells: `add-repl-cells!` pulls it, adds them with `add-repl-cells`, and pushes it back. It does nothing when they are already there. The push leaves the project's own timers from before running beside the pushed ones, until the project is saved and opened again with open project.
+
+### Words in the Cellsify playground
+
+`live-tampers/cellsify_playground.cljs` tries the `pez.cellsify` API on the app's current project, and holds what the library does not.
+
+- **saved projects** — `saved-projects` returns a promise of the saved projects, `{:name :id}` in the project list's order, read from the app's storage. Example projects are not in it.
+- **delete projects** — `delete-projects!` deletes saved projects by id from the app's storage: their entries in the project list and their own keys. Then it reloads the page, because the app otherwise writes its old project list back from memory. Cellsify has no delete of its own yet. Project > Delete in its menu does nothing.
