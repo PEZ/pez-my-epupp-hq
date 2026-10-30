@@ -79,3 +79,4 @@ Cellsify is a Scittle spreadsheet at cellsify.com. `pez.cellsify` (`userscripts/
 
 - **saved projects** — `saved-projects` returns a promise of the saved projects, `{:name :id}` in the project list's order, read from the app's storage. Example projects are not in it.
 - **delete projects** — `delete-projects!` deletes saved projects by id from the app's storage: their entries in the project list and their own keys. Then it reloads the page, because the app otherwise writes its old project list back from memory. Cellsify has no delete of its own yet. Project > Delete in its menu does nothing.
+- **playground project** — `playground-project` returns a small project as data, named "playground": a named ref `six`, a click counter `clicks`, a button that asks the editor for the time, and the REPL cells. Push it, or push new for its own entry in the project list.

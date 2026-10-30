@@ -25,8 +25,7 @@ Each kind of knowledge has one home. Read the one the work needs.
 |------|------|
 | The API: what each function takes and returns | `userscripts/pez/cellsify.cljs`, whole file, with its `(comment ...)` |
 | A complete project built as data (toolbar, named refs, timer, canvas with pointer events) | `live-tampers/cellsify_life.cljs` |
-| A small project built as data (named ref, click counter, a button the editor answers), pushed and driven one form at a time | `live-tampers/cellsify_kitchen_sink.cljs`, its `(comment ...)` |
-| The API tried on the app's current project, one form at a time, plus `saved-projects` and `delete-projects!` | `live-tampers/cellsify_playground.cljs`, its `(comment ...)` |
+| The API tried one form at a time: on the app's current project, on `playground-project` (a small project built as data: named ref, click counter, a button the editor answers), plus `saved-projects` and `delete-projects!` | `live-tampers/cellsify_playground.cljs`, its `(comment ...)` |
 | Names for things (user content frame, the app, input, coord, named ref, REPL cells, eval cell, ...) | `dev/vocabulary.md` |
 | Writing formulas, controls, and actions | [references/formulas.md](./references/formulas.md) |
 | Messages, export text, and how the user content frame behaves | [references/protocol.md](./references/protocol.md) |

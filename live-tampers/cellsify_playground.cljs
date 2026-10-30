@@ -49,6 +49,30 @@
     (js/setTimeout #(js/location.reload) 500)
     deleted))
 
+(defn playground-project
+  "Returns a small project with a named ref, a formula that reads it, a click counter, a button that asks the
+   editor for the time, and the REPL cells."
+  []
+  (-> (c/new-project "playground")
+      (c/add-sheet {:sheet-id 1 :sheet-name "Playground" :rows 3 :columns 2})
+      (c/set-input (c/coord 1 :v [[1 1]]) (c/formula '(+ 1 2 3)))
+      (c/name-cell "six" (c/coord 1 :v [[1 1]]))
+      (c/set-input (c/coord 1 :v [[2 1]]) (c/formula '(* six 7)))
+      (c/set-input (c/coord 1 :v [[1 2]]) "0")
+      (c/set-input (c/coord 1 :f [[1 2]])
+                   (c/formula '{:control {:type :button
+                                          :text (str "Clicked " L0 " times")
+                                          :on-click [{:update 'L0 :formula inc}]}}))
+      (c/name-cell "clicks" (c/coord 1 :v [[1 2]]))
+      (c/set-input (c/coord 1 :f [[1 3]])
+                   (c/formula '{:control {:type :button
+                                          :text (or L0 "Ask the editor")
+                                          :on-click [{:type :api-server
+                                                      :request [:time]
+                                                      :on-response [{:set 'L0
+                                                                     :value (fn [reply] (when (string? reply) reply))}]}]}}))
+      c/add-repl-cells))
+
 (comment
   ;; Which project is this?
 
@@ -73,6 +97,18 @@
   ;; When the app itself is stuck, reload the page. The REPL is gone until it connects again, and this namespace
   ;; needs loading again after that. pez.cellsify auto-runs.
   (js/setTimeout #(js/location.reload) 100)
+
+  ;; A project built as data
+
+  ;; Pushed after a reload, so that no timers are left from earlier. The app's current project stays "welcome".
+  (-> (c/reload-user-content!)
+      (.then #(c/push! (playground-project))))
+  ;; Or with its own entry in the project list. Each push-new! adds another entry named playground.
+  (c/push-new! (playground-project))
+  (c/evaluate '(* six 7))
+  ;; Answers its Ask the editor button. Click the button in Cellsify after this.
+  (c/serve! (fn [[what]] (case what :time (.toLocaleTimeString (js/Date.)))))
+  (= (playground-project) (c/parse-export (c/export-text (playground-project))))
 
   ;; Evaluate inside the current project
 
