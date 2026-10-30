@@ -68,3 +68,4 @@ The formula text is the printed form, and an action's target must print as a quo
 - Inside a quoted template, write `'board`: `'{:control {... :on-click [{:update 'L0 :formula not}]}}`.
 - Inside a map built unquoted, so that Clojure values can be spliced in, write `''board`, as Life's timer and the REPL timer do.
 - To parameterize a quoted template, replace placeholder symbols with `clojure.walk/postwalk-replace`, as Life does with `PX`.
+- Cellsify formulas can also splice a value into a quoted template with `~`, as in `'(get-in L0#settings [:columns ~header :footer])`. Neither EDN nor Scittle's `read-string` reads that, so `input-form` throws on such formulas.

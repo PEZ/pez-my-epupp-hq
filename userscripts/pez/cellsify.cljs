@@ -383,6 +383,16 @@
     (await (poll #(.then (open-project-name) (fn [n] (= project-name n)))
                  200 (str "The user content frame did not start " project-name) (+ (js/Date.now) 10000)))))
 
+(defn current-project-name
+  "Returns the name of the app's current project, the card in its project list that lists sheets."
+  []
+  (some->> (js/document.querySelectorAll ".project-card")
+           (filter #(str/includes? (.-textContent %) "+ sheet"))
+           first
+           (#(.querySelector % ".project-card-heading"))
+           .-textContent
+           str/trim))
+
 (defn- project-card [project-name]
   (->> (js/document.querySelectorAll ".project-card")
        (filter #(= project-name (some-> (.querySelector % ".project-card-heading") .-textContent str/trim)))
@@ -397,27 +407,21 @@
     (throw (js/Error. (str "No project named " project-name " in the app's project list"))))
   ;; Scittle waits for awaits inside let, not for awaits among the forms of a function body
   (let [_ (await (reload-user-content!))
-        _ (.click (project-card project-name))
-        load (await (poll #(button-labeled "Load") 100 "The app did not ask to load the project" (+ (js/Date.now) 5000)))
+        ;; Right after a reload the app can miss a click on the card, so click until it asks
+        load (await (poll #(or (button-labeled "Load")
+                               (.click (project-card project-name)))
+                          500 "The app did not ask to load the project" (+ (js/Date.now) 10000)))
         ;; A project renamed in the app keeps its old name inside, so wait for the frame to report the load instead
         loaded (next-message #(= :sheets-updated (-> % :message :fn-id)) 30000)]
     (.click load)
     (await loaded)
+    (await (poll #(= project-name (current-project-name))
+                 100 (str "The app did not make " project-name " its current project") (+ (js/Date.now) 5000)))
     project-name))
 
 (defn- save-button []
   (some-> (js/document.querySelector ".footer-button use[href*='floppy-disk']")
           (.closest ".footer-button")))
-
-(defn current-project-name
-  "Returns the name of the app's current project, the card in its project list that lists sheets."
-  []
-  (some->> (js/document.querySelectorAll ".project-card")
-           (filter #(str/includes? (.-textContent %) "+ sheet"))
-           first
-           (#(.querySelector % ".project-card-heading"))
-           .-textContent
-           str/trim))
 
 (defn- close-save-notice!
   "Closes the notice about browser storage that the app shows after every save."
