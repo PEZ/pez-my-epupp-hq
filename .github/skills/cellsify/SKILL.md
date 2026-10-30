@@ -1,6 +1,6 @@
 ---
 name: cellsify
-description: "Build, drive, and verify Cellsify projects from the editor with the pez.cellsify userscript library: projects as data, push and pull, save into the app's project list, evaluate through REPL cells, look at the user content frame. Use when: working with Cellsify, cellsify.com, pez.cellsify or userscripts/pez/cellsify.cljs, building or changing a Cellsify project, sheet, cell, formula, named ref, control (grid, button, timer, canvas) or action, evaluating forms inside Cellsify, cellsify_life.cljs, reverse engineering Cellsify messages or export text, or updating the library in Epupp."
+description: "Build, drive, and verify Cellsify projects from the editor with the pez.cellsify userscript library: projects as data, push and pull, save into the app's project list, open a project from it and work in the app's current project, evaluate through REPL cells, look at the user content frame, get out of a crashed frame (sad face) or stuck timers. Use when: working with Cellsify, cellsify.com, pez.cellsify or userscripts/pez/cellsify.cljs, building or changing a Cellsify project, sheet, cell, formula, named ref, control (grid, button, timer, canvas) or action, evaluating forms inside Cellsify, cellsify_life.cljs, reverse engineering Cellsify messages or export text, or updating the library in Epupp."
 ---
 
 # Cellsify
@@ -25,6 +25,7 @@ Each kind of knowledge has one home. Read the one the work needs.
 |------|------|
 | The API: what each function takes and returns | `userscripts/pez/cellsify.cljs`, whole file, with its `(comment ...)` |
 | A complete project built as data (toolbar, named refs, timer, canvas with pointer events) | `live-tampers/cellsify_life.cljs` |
+| Bits of the library to evaluate one at a time, starting with getting out of a sad face and working in the current project | `live-tampers/cellsify_kitchen_sink.cljs`, its `(comment ...)` |
 | Names for things (user content frame, the app, input, coord, named ref, REPL cells, eval cell, ...) | `dev/vocabulary.md` |
 | Writing formulas, controls, and actions | [references/formulas.md](./references/formulas.md) |
 | Messages, export text, and how the user content frame behaves | [references/protocol.md](./references/protocol.md) |
@@ -55,16 +56,22 @@ To change a project that already holds state worth keeping, pull, modify the dat
 
 Clicks and pointer events need PEZ: ask him to click, then check the result with `evaluate` or `pull`. Timer actions run without help.
 
+## Work in the current project
+
+The library also works in a project the app already has. `(current-project-name)` returns the app's current project. `(open-project! name)` reloads user content and opens that project from the project list, the way clicking its card and Load does; it becomes the app's current project and the open project. `(add-repl-cells!)` gives the open project the REPL cells by pull, add, and push, and does nothing when they are there. That push leaves the project's own timers running beside the pushed ones until the project is saved and opened again.
+
+When the user content frame crashes (Chrome's sad face over the grid, `pull` times out) or timers are stuck, `(open-project! (current-project-name))` gets out of it and stays in the current project. Unsaved changes are lost. `reload-user-content!` alone lands on "welcome", whichever project was current.
+
 ## What holds
 
-- **Reload before every push.** Timers outlive their project on import and keep acting on the new one.
-- **Saves go into a named current project.** After a reload of user content, and at page load, the app's current project is "welcome", a draft without an id, and saving a draft creates a new project every time. `save!` refuses unless the open project and the current project both have the name you give it. To save a saved project again after a reload, open it from the project list first. The library has no function for that yet.
-- **The open project carries REPL cells before you evaluate.** `evaluate` rejects with "No REPL cells answered" when they are missing or their timer has died; reload and push a project built with `add-repl-cells`. The REPL cells take X9Y10 and X10Y10 of the var sheet, so keep project cells off those two.
+- **Reload before every push.** Timers outlive their project on import and keep acting on the new one, and switching projects in the app's own UI leaks the old project's timers the same way. Every push without a reload adds another set. Reloading user content is the only thing that stops them; `open-project!` reloads and brings back the project you name.
+- **Saves go into a named current project.** At page load and after a reload of user content, the app loads "welcome" into the user content frame and makes it the current project, whichever project was current before. Saving a draft creates a new project every time. `save!` refuses unless the open project and the current project both have the name you give it. To save a saved project again after a reload, open it with `open-project!` first. A project renamed in the app keeps its old name inside, so `save!` refuses it.
+- **The open project carries REPL cells before you evaluate.** `evaluate` rejects with "No REPL cells answered" when they are missing or their timer has died; reload and push a project built with `add-repl-cells`, or open the current project again and run `add-repl-cells!`. The REPL cells take X9Y10 and X10Y10 of the var sheet, so keep project cells off those two.
 - **`evaluate` reads.** It answers one form per tick (100 ms). Forms travel as printed text, so they hold only readable data. State changes go through actions or `push!`.
 - **Cells that other cells read stay error-free.** A formula reading an erroring cell errors too, and a timer that reads one stops for good. Recover with reload and push.
 - **Big boards are fast on one canvas.** When you want real cells, give the grid its values with a `:data` template and let each cell's format read only `L0`, so a step recomputes only the cells that changed. Keep cell formats from reading a value that changes every step, and prefer one action that writes one value over many `:set` actions. The numbers are in [references/protocol.md](./references/protocol.md); `life-cells-project` in `live-tampers/cellsify_life.cljs` is the worked example.
 - **Collections are formula inputs.** Plain inputs parse only scalars; `"=#{[1 2]}"` holds a set, `"#{[1 2]}"` does not.
-- **Scittle is not full ClojureScript.** It has no `swap-vals!`, for example. Check in the REPL before relying on a core function.
+- **Scittle is not full ClojureScript.** It has no `swap-vals!`, for example. In a `^:async` function, an `await` that is one of several forms of the function body is not waited for, and the function returns at once; awaits inside a `let` (bindings or body) or a `do` are. Put awaits in a `let`. Check in the REPL before relying on a core function.
 
 ## Secrets
 
