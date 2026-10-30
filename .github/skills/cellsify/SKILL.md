@@ -25,7 +25,8 @@ Each kind of knowledge has one home. Read the one the work needs.
 |------|------|
 | The API: what each function takes and returns | `userscripts/pez/cellsify.cljs`, whole file, with its `(comment ...)` |
 | A complete project built as data (toolbar, named refs, timer, canvas with pointer events) | `live-tampers/cellsify_life.cljs` |
-| Bits of the library to evaluate one at a time, starting with getting out of a sad face and working in the current project | `live-tampers/cellsify_kitchen_sink.cljs`, its `(comment ...)` |
+| A small project built as data (named ref, click counter, a button the editor answers), pushed and driven one form at a time | `live-tampers/cellsify_kitchen_sink.cljs`, its `(comment ...)` |
+| The API tried on the app's current project, one form at a time, plus `saved-projects` and `delete-projects!` | `live-tampers/cellsify_playground.cljs`, its `(comment ...)` |
 | Names for things (user content frame, the app, input, coord, named ref, REPL cells, eval cell, ...) | `dev/vocabulary.md` |
 | Writing formulas, controls, and actions | [references/formulas.md](./references/formulas.md) |
 | Messages, export text, and how the user content frame behaves | [references/protocol.md](./references/protocol.md) |
@@ -64,6 +65,7 @@ When the user content frame crashes (Chrome's sad face over the grid, `pull` tim
 
 ## What holds
 
+- **PEZ agrees to the terms after every page load.** At every page load the app shows its Terms and Conditions and waits for "Agree and continue" before it shows the project list or the user content frame. It keeps the agreement only in memory. Leave agreeing to PEZ.
 - **Reload before every push.** Timers outlive their project on import and keep acting on the new one, and switching projects in the app's own UI leaks the old project's timers the same way. Every push without a reload adds another set. Reloading user content is the only thing that stops them; `open-project!` reloads and brings back the project you name.
 - **Saves go into a named current project.** At page load and after a reload of user content, the app loads "welcome" into the user content frame and makes it the current project, whichever project was current before. Saving a draft creates a new project every time. `save!` refuses unless the open project and the current project both have the name you give it. To save a saved project again after a reload, open it with `open-project!` first. A project renamed in the app keeps its old name inside, so `save!` refuses it.
 - **The open project carries REPL cells before you evaluate.** `evaluate` rejects with "No REPL cells answered" when they are missing or their timer has died; reload and push a project built with `add-repl-cells`, or open the current project again and run `add-repl-cells!`. The REPL cells take X9Y10 and X10Y10 of the var sheet, so keep project cells off those two.
@@ -75,7 +77,7 @@ When the user content frame crashes (Chrome's sad face over the grid, `pull` tim
 
 ## Secrets
 
-The app's IndexedDB holds PEZ's OpenAI API key in plain text, in `system-settings`. Never read, print, export, or capture it, and leave the app's IndexedDB and localForage storage alone. Everything `pez.cellsify` needs travels as messages.
+The app's store (IndexedDB `user-data`, `keyvaluepairs`) holds PEZ's OpenAI API key in plain text, in `system-settings`. Never read, print, export, or capture it. Touch the store only through `saved-projects` and `delete-projects!` in `live-tampers/cellsify_playground.cljs`, which read and write only the key `projects` and the keys of the projects being deleted, and leave everything else in it alone. Cellsify has no delete of its own. Everything `pez.cellsify` needs travels as messages.
 
 ## Changing the library
 
