@@ -296,6 +296,16 @@
   ([project timeout-ms]
    (request {:fn-id :import-project} (export-text project) timeout-ms)))
 
+(defn ^:async add-repl-cells!
+  "Pushes the open project back with the REPL cells, unless it has them. Its own timers keep running beside the
+   pushed ones until it is saved and opened again with open-project!. Resolves with true when it added them."
+  []
+  (let [project (await (pull))
+        add? (not (contains? (:project/inputs project) (coord 0 :f [[9 10]])))]
+    (when add?
+      (await (push! (add-repl-cells project))))
+    add?))
+
 (defn switch-sheet! [sheet-id]
   (send! {:fn-id :switch-to-sheet-by-key :sheet-id sheet-id :keys-pressed #{}}))
 
@@ -333,13 +343,15 @@
       (.catch (constantly nil))))
 
 (defn ^:async reload-user-content!
-  "Reloads the user content frame, which recovers it after a crash and stops all timers.
-   Resolves with the project name when the app has loaded its project there. Pushing earlier gets overwritten."
+  "Reloads the user content frame, which recovers it after a crash and stops all timers. The app then loads
+   \"welcome\" there and makes it the current project. Resolves with its name once loaded; a push before that is
+   overwritten. To get back to the project that was open, use open-project!."
   []
   (let [frame (user-content-frame)
-        started (next-message #(= :sheets-updated (-> % :message :fn-id)) 30000)]
+        ;; Until the new document loads, the old one still answers messages
+        loaded (js/Promise. (fn [resolve] (.addEventListener frame "load" resolve #js {:once true})))]
     (set! (.-src frame) (.getAttribute frame "src"))
-    (await started)
+    (await loaded)
     ;; The user content frame starts with an empty "New Project" until the app sends its project
     (await (poll #(.then (open-project-name) (fn [n] (when (not= "New Project" n) n)))
                  500
@@ -371,11 +383,33 @@
     (await (poll #(.then (open-project-name) (fn [n] (= project-name n)))
                  200 (str "The user content frame did not start " project-name) (+ (js/Date.now) 10000)))))
 
+(defn- project-card [project-name]
+  (->> (js/document.querySelectorAll ".project-card")
+       (filter #(= project-name (some-> (.querySelector % ".project-card-heading") .-textContent str/trim)))
+       first))
+
+(defn ^:async open-project!
+  "Reloads user content, so that no timers from other projects keep running, and opens `project-name` from the
+   app's project list, the way clicking its card and Load does. With several projects of that name, it opens the
+   one saved last. Resolves with the name when the user content frame has it open."
+  [project-name]
+  (when-not (project-card project-name)
+    (throw (js/Error. (str "No project named " project-name " in the app's project list"))))
+  ;; Scittle waits for awaits inside let, not for awaits among the forms of a function body
+  (let [_ (await (reload-user-content!))
+        _ (.click (project-card project-name))
+        load (await (poll #(button-labeled "Load") 100 "The app did not ask to load the project" (+ (js/Date.now) 5000)))
+        ;; A project renamed in the app keeps its old name inside, so wait for the frame to report the load instead
+        loaded (next-message #(= :sheets-updated (-> % :message :fn-id)) 30000)]
+    (.click load)
+    (await loaded)
+    project-name))
+
 (defn- save-button []
   (some-> (js/document.querySelector ".footer-button use[href*='floppy-disk']")
           (.closest ".footer-button")))
 
-(defn- app-current-project-name
+(defn current-project-name
   "Returns the name of the app's current project, the card in its project list that lists sheets."
   []
   (some->> (js/document.querySelectorAll ".project-card")
@@ -397,7 +431,7 @@
    `project-name`, or it throws without saving. Resolves when the app has stored it, so it survives a page reload."
   [project-name]
   (let [open-name (await (open-project-name))
-        current-name (app-current-project-name)]
+        current-name (current-project-name)]
     (when-not (= project-name open-name current-name)
       (throw (js/Error. (str "Not saving " project-name ": the user content frame has " open-name
                              " open and the app's current project is " current-name))))
@@ -421,6 +455,11 @@
 
 (comment
   (-> (pull) (.then #(-> % :project/meta :project)))
+
+  ;; Work in the app's current project
+  (current-project-name)
+  (open-project! (current-project-name))
+  (add-repl-cells!)
 
   (-> (new-project "hello")
       (add-sheet {:sheet-id 1 :sheet-name "Main" :rows 3 :columns 3})

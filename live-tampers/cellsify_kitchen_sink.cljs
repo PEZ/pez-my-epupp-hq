@@ -40,15 +40,27 @@
   (-> (c/request {:fn-id :request-project-export} nil 2000)
       (.then (constantly :answers))
       (.catch #(.-message %)))
-  ;; A sad face, a frozen frame, an error banner, or timers left from an earlier push: reload user content.
-  ;; It stops all timers and resolves with the name of the project the app loads, usually "welcome".
+  ;; A sad face, a frozen frame, an error banner, or timers left from earlier: open the current project again.
+  ;; It reloads user content, which stops all timers, and loads the saved version. Unsaved changes are lost.
+  (c/open-project! (c/current-project-name))
+  ;; Reloading user content alone lands on "welcome"
   (c/reload-user-content!)
-  ;; Reload and push the kitchen sink, so evaluate works again
-  (-> (c/reload-user-content!)
-      (.then #(c/push! (kitchen-sink-project))))
   ;; When the app itself is stuck, reload the page. The REPL is gone until it connects again, and this
   ;; namespace needs loading again after that. pez.cellsify auto-runs.
   (js/setTimeout #(js/location.reload) 100)
+
+  ;; The current project
+
+  (c/current-project-name)
+  ;; Switching projects in the app leaves the old project's timers running. open-project! reloads first.
+  (c/open-project! "game-of-life")
+  ;; evaluate needs the REPL cells. The project's own timers then run twice until it is saved and opened again.
+  (c/add-repl-cells!)
+  (c/evaluate '(+ 1 2 3))
+
+  ;; The kitchen sink project, pushed after a reload so that no timers are left from earlier
+  (-> (c/reload-user-content!)
+      (.then #(c/push! (kitchen-sink-project))))
 
   ;; Look and pull
 
