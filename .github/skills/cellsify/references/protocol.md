@@ -80,4 +80,5 @@ cellsify
 - **A nested grid inside a template cell is rebuilt whenever that cell recomputes**, which costs more than it saves.
 - **One canvas control is cheap**: a 20 by 20 Life on a canvas steps every 50 ms, and 100 by 100 keeps up with a 150 ms timer.
 - **Actions only fire from events**: clicks, pointer events, and timer ticks. Nothing outside the frame can click inside it.
-- **A crash or a stuck frame** recovers with `reload-user-content!`.
+- **A crash or a stuck frame** recovers with `reload-user-content!`. A crashed frame shows Chrome's sad face over the whole grid and answers no messages, so `pull` times out.
+- **A screenshot right after `push!`** can still show the previous project, because the frame has not drawn the new one yet.
