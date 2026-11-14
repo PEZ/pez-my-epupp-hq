@@ -80,3 +80,13 @@ Cellsify is a Scittle spreadsheet at cellsify.com. `pez.cellsify` (`userscripts/
 - **saved projects** — `saved-projects` returns a promise of the saved projects, `{:name :id}` in the project list's order, read from the app's storage. Example projects are not in it.
 - **delete projects** — `delete-projects!` deletes saved projects by id from the app's storage: their entries in the project list and their own keys. Then it reloads the page, because the app otherwise writes its old project list back from memory. Cellsify has no delete of its own yet. Project > Delete in its menu does nothing.
 - **playground project** — `playground-project` returns a small project as data, named "playground": a named ref `six`, a click counter `clicks`, a button that asks the editor for the time, and the REPL cells. Push it, or push new for its own entry in the project list.
+
+## X
+
+`pez.x-grok-presets` (`userscripts/pez/x_grok_presets.cljs`) puts a menu of Grok instructions on X's Grok buttons.
+
+- **Grok button** — the Grok icon in a post's header on X. X's own click opens the Grok panel and asks Grok about the post, sending only the post's link.
+- **Grok panel** — X's Grok side panel, the drawer where the conversation with Grok runs.
+- **Grok menu** — the menu `pez.x-grok-presets` shows when a Grok button is clicked: Standard instructions, the presets, and Configure….
+- **preset** — saved Grok instructions with a name. Picking one sends its text, then the post's link, to the Grok panel. Presets live in `epupp.storage` under `:pez.x-grok-presets/presets`.
+- **Standard instructions** — the Grok menu item that does what X's Grok button does on its own.
