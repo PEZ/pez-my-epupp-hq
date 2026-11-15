@@ -173,7 +173,6 @@
         {:uf/fxs [[:menu/fx.hide menu-id]]}
         {:uf/db (assoc state :grok/post post)
          :uf/fxs [[:menu/fx.hide menu-id]
-                  [:dom/fx.take-x-theme root-id]
                   [:menu/fx.show menu-id button]
                   [:menu/fx.focus menu-id :first]]}))
 
@@ -207,7 +206,6 @@
     :config/ax.open
     {:uf/db (assoc state :grok/draft (:grok/presets state))
      :uf/fxs [[:menu/fx.hide menu-id]
-              [:dom/fx.take-x-theme root-id]
               [:dialog/fx.show-modal dialog-id]]}
 
     :config/ax.set
@@ -355,15 +353,15 @@
 (def css "
 @scope (#pez-x-grok-presets) {
   :scope {
-    --paper: Canvas;
-    --ink: CanvasText;
-    --accent: rgb(29, 155, 240);
-    --line: color-mix(in oklab, var(--ink) 14%, var(--paper));
-    --hover: color-mix(in oklab, var(--ink) 6%, var(--paper));
-    --quiet: color-mix(in oklab, var(--ink) 58%, var(--paper));
+    --paper: var(--x-bg-primary);
+    --ink: var(--x-fg-primary);
+    --accent: var(--x-fg-brand);
+    --line: var(--x-border-normal);
+    --hover: var(--x-hover-subtle);
+    --quiet: var(--x-fg-secondary);
     --shadow: light-dark(rgb(101 119 134 / 0.2), rgb(255 255 255 / 0.2));
     --shadow-near: light-dark(rgb(101 119 134 / 0.15), rgb(255 255 255 / 0.15));
-    font-family: TwitterChirp, -apple-system, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    font-family: var(--x-font-sans);
     interpolate-size: allow-keywords;
   }
 
@@ -606,8 +604,8 @@
       color: var(--ink);
     }
     &.danger:hover {
-      color: rgb(244, 33, 46);
-      background: rgb(244 33 46 / 0.1);
+      color: var(--x-fg-destructive);
+      background: var(--x-bg-destructive);
     }
     &:disabled {
       opacity: 0.35;
@@ -663,7 +661,7 @@
       color: var(--paper);
 
       &:hover {
-        background: color-mix(in oklab, var(--ink) 88%, var(--paper));
+        background: var(--x-btn-primary-hover);
       }
     }
   }
@@ -731,14 +729,6 @@
                        :next (mod (inc i) n)
                        :prev (mod (dec i) n)))))))
 
-(defn take-x-theme!
-  "Copies X's page colors to the root, so the menu matches Default, Dim, and Lights out."
-  [id]
-  (let [body (js/getComputedStyle js/document.body)
-        style (.-style (el id))]
-    (.setProperty style "--paper" (.-backgroundColor body))
-    (.setProperty style "--ink" (.-color body))))
-
 (defn render! [root-id state]
   (r/render (el root-id) (view state)))
 
@@ -799,7 +789,6 @@
     :dialog/fx.show-modal (.showModal (el arg))
     :dialog/fx.close (.close (el arg))
     :dom/fx.focus (some-> arg .focus)
-    :dom/fx.take-x-theme (take-x-theme! arg)
     :dom/fx.prevent-default (.preventDefault arg)
     (js/console.warn "x-grok-presets: unhandled effect" (pr-str effect))))
 
