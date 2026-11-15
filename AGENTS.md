@@ -39,6 +39,12 @@ Epupp runs **Scittle** (SCI in the browser) - not standard ClojureScript, not No
 - **Always be as data oriented as you can**. Follow the cleanest and purest patterns you find and know of. Don't create new atoms, unless strictly necessary. Don't swap!/reset! on directly on the state atom, unless it is strictly necessary.
 - **Imperative shell, functional core.** Side effects, including swapping on the application state, should only happen at the edges of the application. The core should be pure, easily testable, functions. E.g. A function needs the current time? Send the current time in from the shell. The function in the core remains pure.
 
+## CodeScene
+
+After changing code, run `code_health_review` on the changed files. If Code Health drops, fix the issues, run the review again, and confirm the result with `code_health_score`. Before finishing, run `pre_commit_code_health_safeguard`, and stop only when it passes.
+
+Userscripts are one file each, because Epupp has no imports between scripts. A long userscript gets the "Lines of Code in a Single File" warning, and that warning is expected. Keep the script in one file, and fix the smells inside its functions.
+
 ## What Users Do Here
 
 1. **Live tampering** - Connect editor REPL to browser, modify pages interactively
