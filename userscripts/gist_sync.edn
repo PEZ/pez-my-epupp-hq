@@ -8,5 +8,5 @@
  {:gist/id "8fb1f19e1e481d25f56af5d9d76fa135", :script/path "pez/calva_io_darkmode.cljs", :gist/rev "e4299cad273e219f1de1254f13ecb69bf3bcad2f"}
  {:gist/id "6d6af685bcba5041e14086c32fed2744", :script/path "pez/gmail_yellow.cljs", :gist/rev "03d80941f9d1bbd1d397555bf6ecf2c399f349a4"}
  {:gist/id "8c9e3b05a3500ad34ae59b14ba2bcf00", :script/path "pez/matrix.cljs", :gist/rev "1feccd606c7312995f598adacff77c5ba6603bd7"}
- {:gist/id "5224226f7929a3be3495e8bb52305c48", :script/path "pez/x_grok_presets.cljs", :gist/rev "7115062508f5321387bbf6742a00fb5983dd8d22"}
+ {:gist/id "5224226f7929a3be3495e8bb52305c48", :script/path "pez/x_grok_presets.cljs", :gist/rev "03fb900c291966e9a175f8f8b9599cf6489c0f8f"}
 ]

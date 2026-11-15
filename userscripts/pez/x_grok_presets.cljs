@@ -12,12 +12,14 @@
             [epupp.storage :as storage]
             [replicant.dom :as r]))
 
-(def storage-key :pez.x-grok-presets/presets)
+(def presets-key :pez.x-grok-presets/presets)
+(def prompt-key :pez.x-grok-presets/prompt)
 
 (def root-id "pez-x-grok-presets")
 (def style-id "pez-x-grok-presets-style")
 (def menu-id "pez-x-grok-presets-menu")
 (def dialog-id "pez-x-grok-presets-dialog")
+(def prompt-id "pez-x-grok-presets-prompt")
 
 (def grok-icon-path
   "The start of the path in X's Grok icon, the same in every UI language."
@@ -28,6 +30,7 @@
   "x_grok_presets")
 
 (defonce !state (atom {:grok/presets []
+                       :grok/prompt ""
                        :grok/post nil
                        :grok/menu-open? false
                        :grok/draft nil}))
@@ -131,8 +134,22 @@
    "Home" :first
    "End" :last})
 
+(defn menu-focus-target
+  "Where `k` moves focus in the menu. Keys in the prompt textarea are the prompt's own."
+  [k tag]
+  (when-not (= "TEXTAREA" tag)
+    (menu-focus-keys k)))
+
+(defn prompt-key-decision
+  "What a key does in the prompt textarea: Enter asks Grok, Shift+Enter is a new line, and the arrows leave it from its start and end."
+  [{:keys [k shift? composing? start end length]}]
+  (cond
+    (and (= "Enter" k) (not shift?) (not composing?)) :ask
+    (and (= "ArrowDown" k) (= end length)) :next
+    (and (= "ArrowUp" k) (zero? start)) :prev))
+
 (defn script-action
-  "Installs and uninstalls the Grok menu, and loads the presets. Removing the menu closes it without a toggle event, so both say it is closed."
+  "Installs and uninstalls the Grok menu, and loads the presets and the last prompt. Removing the menu closes it without a toggle event, so both say it is closed."
   [state _uf-data [op & args]]
   (case op
     :db/ax.assoc
@@ -144,25 +161,25 @@
        :uf/fxs [[:script/fx.unmount root-id style-id]
                 [:script/fx.mount root-id style-id]
                 [:script/fx.render root-id db]]
-       :uf/dxs [[:presets/ax.load]]})
+       :uf/dxs [[:storage/ax.load]]})
 
     :script/ax.uninstall
     {:uf/db (assoc state :grok/menu-open? false)
      :uf/fxs [[:script/fx.unmount root-id style-id]]}
 
-    :presets/ax.load
-    {:uf/fxs [[:uf/await :storage/fx.load storage-key]]
-     :uf/dxs [[:presets/ax.loaded :uf/prev-result]]}
+    :storage/ax.load
+    {:uf/fxs [[:uf/await :storage/fx.load {:grok/presets presets-key
+                                            :grok/prompt prompt-key}]]
+     :uf/dxs [[:storage/ax.loaded :uf/prev-result]]}
 
-    :presets/ax.loaded
-    (let [[presets] args]
-      (when (seq presets)
-        {:uf/db (assoc state :grok/presets presets)}))
+    :storage/ax.loaded
+    (let [[stored] args]
+      {:uf/db (merge state (into {} (filter (comp some? val)) stored))})
 
     :uf/unhandled-ax))
 
 (defn menu-action
-  "Opens, closes, and moves around in the Grok menu, and asks Grok."
+  "Opens, closes, and moves around in the Grok menu."
   [state _uf-data [op & args]]
   (case op
     :menu/ax.toggle
@@ -173,8 +190,9 @@
         {:uf/fxs [[:menu/fx.hide menu-id]]}
         {:uf/db (assoc state :grok/post post)
          :uf/fxs [[:menu/fx.hide menu-id]
+                  [:dom/fx.clear-style prompt-id]
                   [:menu/fx.show menu-id button]
-                  [:menu/fx.focus menu-id :first]]}))
+                  [:dom/fx.select prompt-id]]}))
 
     :menu/ax.dismiss
     (let [[refocus?] args]
@@ -186,16 +204,39 @@
       {:uf/db (assoc state :grok/menu-open? (= "open" new-state))})
 
     :menu/ax.keydown
-    (let [[k js-event] args]
-      (when-let [target (menu-focus-keys k)]
+    (let [[k tag js-event] args]
+      (when-let [target (menu-focus-target k tag)]
         {:uf/fxs [[:dom/fx.prevent-default js-event]
                   [:menu/fx.focus menu-id target]]}))
 
+    :prompt/ax.keydown
+    (let [[key-info js-event] args
+          decision (prompt-key-decision key-info)]
+      (case decision
+        nil nil
+        :ask {:uf/fxs [[:dom/fx.prevent-default js-event]]
+              :uf/dxs [[:grok/ax.ask-prompt]]}
+        {:uf/fxs [[:dom/fx.prevent-default js-event]
+                  [:menu/fx.focus menu-id decision]]}))
+
+    :uf/unhandled-ax))
+
+(defn grok-action
+  "Asks Grok about the post, with a preset, the custom prompt, or X's standard instructions."
+  [state _uf-data [op & args]]
+  (case op
     :grok/ax.ask
     (let [[preset] args
           {:grok/keys [post]} state]
       {:uf/fxs [[:menu/fx.hide menu-id]
                 [:grok/fx.open (:post/component post) (grok-request post preset)]]})
+
+    :grok/ax.ask-prompt
+    (let [{:grok/keys [prompt]} state
+          preset (when-not (string/blank? prompt)
+                   {:preset/text prompt})]
+      {:uf/fxs (cond-> [] preset (conj [:storage/fx.save prompt-key prompt]))
+       :uf/dxs [[:grok/ax.ask preset]]})
 
     :uf/unhandled-ax))
 
@@ -231,7 +272,7 @@
     :config/ax.save
     (let [presets (cleaned-presets (:grok/draft state))]
       {:uf/db (assoc state :grok/presets presets)
-       :uf/fxs [[:storage/fx.save storage-key presets]]})
+       :uf/fxs [[:storage/fx.save presets-key presets]]})
 
     :uf/unhandled-ax))
 
@@ -239,7 +280,8 @@
   "Returns what the action does to `state`: `:uf/db`, `:uf/fxs`, and `:uf/dxs`."
   [state uf-data [op :as action]]
   (let [handle (case (namespace op)
-                 ("menu" "grok") menu-action
+                 ("menu" "prompt") menu-action
+                 "grok" grok-action
                  "config" config-action
                  script-action)]
     (handle state uf-data action)))
@@ -276,13 +318,28 @@
    (or icon [:span.dot])
    [:span.label label]])
 
-(defn menu-view [{:grok/keys [presets]}]
+(defn menu-view [{:grok/keys [presets prompt]}]
   [:div {:id menu-id
          :popover "manual"
          :role "menu"
          :aria-label "Ask Grok about this post"
-         :on {:keydown [[:menu/ax.keydown :event/key :event/js]]
+         :on {:keydown [[:menu/ax.keydown :event/key :event/target.tagName :event/js]]
               :toggle [[:menu/ax.toggled :event/newState]]}}
+   [:div.prompt
+    [:textarea {:id prompt-id
+                :rows 1
+                :value prompt
+                :placeholder "Ask Grok about this post…"
+                :aria-label "Custom prompt"
+                :on {:input [[:db/ax.assoc :grok/prompt :event/target.value]]
+                     :keydown [[:prompt/ax.keydown {:k :event/key
+                                                    :shift? :event/shiftKey
+                                                    :composing? :event/isComposing
+                                                    :start :event/target.selectionStart
+                                                    :end :event/target.selectionEnd
+                                                    :length :event/target.value.length}
+                                :event/js]]}}]]
+   [:hr]
    (menu-item {:label "Standard instructions"
                :title "What X's Grok button does: Grok explains the post"
                :icon grok-icon
@@ -404,6 +461,16 @@
       margin: 4px 0;
       border: none;
       border-block-start: 1px solid var(--line);
+    }
+
+    .prompt {
+      padding: 8px 12px 4px;
+      contain: inline-size;
+
+      textarea {
+        display: block;
+        min-block-size: auto;
+      }
     }
 
     [role=menuitem] {
@@ -717,9 +784,9 @@
 ;; Effects
 
 (defn focus-menu-item!
-  "Focuses the first, last, next, or previous item in the menu."
+  "Focuses the first, last, next, or previous item in the menu. The prompt input is the first."
   [id target]
-  (let [items (vec (.querySelectorAll (el id) "[role=menuitem]"))
+  (let [items (vec (.querySelectorAll (el id) "textarea, [role=menuitem]"))
         n (count items)
         i (.indexOf items js/document.activeElement)]
     (when (pos? n)
@@ -768,27 +835,48 @@
   (some-> (el style-id) .remove)
   (remove-watch !state ::render))
 
+(defn show-menu!
+  "Shows the menu at `source`, then pins its top edge where it opened, relative to `source`, so a growing prompt pushes the menu down also when it opened above."
+  [id source]
+  (let [menu (el id)]
+    (.removeAttribute menu "style")
+    (.showPopover menu #js {:source source})
+    (let [anchor (.getBoundingClientRect source)
+          top (.-offsetTop menu)]
+      (set! (.. menu -style -cssText)
+            (str "position-anchor: auto; position-area: none; position-try-fallbacks: none; margin: 0;"
+                 " top: calc(anchor(top) + " (- top (.-top anchor)) "px);"
+                 " left: calc(anchor(left) + " (- (.-offsetLeft menu) (.-left anchor)) "px);"
+                 " max-block-size: " (- js/innerHeight top 16) "px;")))))
+
 (defn hide-menu! [id]
   (let [menu (el id)]
     (when (.matches menu ":popover-open")
       (.hidePopover menu))))
+
+(defn load-stored
+  "Returns a promise of the stored value for each storage key in `storage-keys`, under the same key."
+  [storage-keys]
+  (-> (js/Promise.all (into-array (map storage/get (vals storage-keys))))
+      (.then #(zipmap (keys storage-keys) %))))
 
 (defn perform-effect! [dispatch [effect & [arg :as args]]]
   (case effect
     :script/fx.mount (apply mount! dispatch args)
     :script/fx.unmount (apply unmount! args)
     :script/fx.render (apply render! args)
-    :storage/fx.load (storage/get arg)
+    :storage/fx.load (load-stored arg)
     :storage/fx.save (apply storage/set! args)
     :grok/fx.open (let [[component request] args]
                     (.call (.-_openGrok component) component (clj->js request)))
-    :menu/fx.show (let [[id source] args]
-                    (.showPopover (el id) #js {:source source}))
+    :menu/fx.show (apply show-menu! args)
     :menu/fx.hide (hide-menu! arg)
     :menu/fx.focus (apply focus-menu-item! args)
     :dialog/fx.show-modal (.showModal (el arg))
     :dialog/fx.close (.close (el arg))
     :dom/fx.focus (some-> arg .focus)
+    :dom/fx.select (doto (el arg) .focus .select)
+    :dom/fx.clear-style (.removeAttribute (el arg) "style")
     :dom/fx.prevent-default (.preventDefault arg)
     (js/console.warn "x-grok-presets: unhandled effect" (pr-str effect))))
 
@@ -878,7 +966,8 @@
                  "Give the strongest counterarguments to this post, fairly and with sources. Keep it reasonably brief without resorting to short-codes. Plain English."}]]
               [:config/ax.save]])
 
-  (storage/remove! storage-key)
+  (storage/remove! presets-key)
+  (storage/remove! prompt-key)
   (dispatch! [[:script/ax.uninstall]])
   (dispatch! [[:script/ax.install]])
   :rcf)

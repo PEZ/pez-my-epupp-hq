@@ -87,6 +87,7 @@ Cellsify is a Scittle spreadsheet at cellsify.com. `pez.cellsify` (`userscripts/
 
 - **Grok button** — the Grok icon in a post's header on X. X's own click opens the Grok panel and asks Grok about the post, sending only the post's link.
 - **Grok panel** — X's Grok side panel, the drawer where the conversation with Grok runs.
-- **Grok menu** — the menu `pez.x-grok-presets` shows when a Grok button is clicked: Standard instructions, the presets, and Configure….
+- **Grok menu** — the menu `pez.x-grok-presets` shows when a Grok button is clicked: the custom prompt, Standard instructions, the presets, and Configure….
+- **custom prompt** — the text input at the top of the Grok menu. It opens focused with the last prompt selected, and Enter sends its text, then the post's link, to the Grok panel. Empty, Enter does what Standard instructions does. The last prompt sent lives in `epupp.storage` under `:pez.x-grok-presets/prompt`.
 - **preset** — saved Grok instructions with a name. Picking one sends its text, then the post's link, to the Grok panel. Presets live in `epupp.storage` under `:pez.x-grok-presets/presets`.
 - **Standard instructions** — the Grok menu item that does what X's Grok button does on its own.
