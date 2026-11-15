@@ -1,3 +1,4 @@
+;; @CodeScene(disable:"Lines of Code in a Single File")
 {:epupp/script-name "pez/x_grok_presets.cljs"
  :epupp/auto-run-match ["https://x.com/*"]
  :epupp/description "Click a post's Grok button for a menu of your own Grok instructions. Configure… edits them."
@@ -130,12 +131,24 @@
    "Home" :first
    "End" :last})
 
-(defn handle-action
-  "Returns what the action does to `state`: `:uf/db`, `:uf/fxs`, and `:uf/dxs`."
-  [state {:uf/keys [uuid]} [op & args]]
+(defn script-action
+  "Installs and uninstalls the Grok menu, and loads the presets. Removing the menu closes it without a toggle event, so both say it is closed."
+  [state _uf-data [op & args]]
   (case op
     :db/ax.assoc
     {:uf/db (apply assoc state args)}
+
+    :script/ax.install
+    (let [db (assoc state :grok/menu-open? false)]
+      {:uf/db db
+       :uf/fxs [[:script/fx.unmount root-id style-id]
+                [:script/fx.mount root-id style-id]
+                [:script/fx.render root-id db]]
+       :uf/dxs [[:presets/ax.load]]})
+
+    :script/ax.uninstall
+    {:uf/db (assoc state :grok/menu-open? false)
+     :uf/fxs [[:script/fx.unmount root-id style-id]]}
 
     :presets/ax.load
     {:uf/fxs [[:uf/await :storage/fx.load storage-key]]
@@ -146,6 +159,12 @@
       (when (seq presets)
         {:uf/db (assoc state :grok/presets presets)}))
 
+    :uf/unhandled-ax))
+
+(defn menu-action
+  "Opens, closes, and moves around in the Grok menu, and asks Grok."
+  [state _uf-data [op & args]]
+  (case op
     :menu/ax.toggle
     (let [[{:post/keys [button] :as post}] args
           {:grok/keys [menu-open?] current :grok/post} state]
@@ -179,6 +198,12 @@
       {:uf/fxs [[:menu/fx.hide menu-id]
                 [:grok/fx.open (:post/component post) (grok-request post preset)]]})
 
+    :uf/unhandled-ax))
+
+(defn config-action
+  "Edits the presets in the Configure dialog, and saves them."
+  [state {:uf/keys [uuid]} [op & args]]
+  (case op
     :config/ax.open
     {:uf/db (assoc state :grok/draft (:grok/presets state))
      :uf/fxs [[:menu/fx.hide menu-id]
@@ -212,6 +237,15 @@
 
     :uf/unhandled-ax))
 
+(defn handle-action
+  "Returns what the action does to `state`: `:uf/db`, `:uf/fxs`, and `:uf/dxs`."
+  [state uf-data [op :as action]]
+  (let [handle (case (namespace op)
+                 ("menu" "grok") menu-action
+                 "config" config-action
+                 script-action)]
+    (handle state uf-data action)))
+
 (defn handle-actions [state uf-data actions]
   (reduce
    (fn [{:uf/keys [db] :as acc} action]
@@ -225,162 +259,6 @@
          (seq dxs) (update :uf/dxs into dxs))))
    {:uf/db state :uf/fxs [] :uf/dxs []}
    (remove nil? actions)))
-
-;; Effects
-
-(defn el [id] (js/document.getElementById id))
-
-(defn focus-menu-item!
-  "Focuses the first, last, next, or previous item in the menu."
-  [id target]
-  (let [items (vec (.querySelectorAll (el id) "[role=menuitem]"))
-        n (count items)
-        i (.indexOf items js/document.activeElement)]
-    (when (pos? n)
-      (.focus (items (case target
-                       :first 0
-                       :last (dec n)
-                       :next (mod (inc i) n)
-                       :prev (mod (dec i) n)))))))
-
-(defn take-x-theme!
-  "Copies X's page colors to the root, so the menu matches Default, Dim, and Lights out."
-  [id]
-  (let [body (js/getComputedStyle js/document.body)
-        style (.-style (el id))]
-    (.setProperty style "--paper" (.-backgroundColor body))
-    (.setProperty style "--ink" (.-color body))))
-
-(defn perform-effect! [[effect & args]]
-  (case effect
-    :storage/fx.load
-    (let [[k] args]
-      (storage/get k))
-
-    :storage/fx.save
-    (let [[k v] args]
-      (storage/set! k v))
-
-    :grok/fx.open
-    (let [[component request] args]
-      (.call (.-_openGrok component) component (clj->js request)))
-
-    :menu/fx.show
-    (let [[id source] args]
-      (.showPopover (el id) #js {:source source}))
-
-    :menu/fx.hide
-    (let [[id] args
-          menu (el id)]
-      (when (.matches menu ":popover-open")
-        (.hidePopover menu)))
-
-    :menu/fx.focus
-    (let [[id target] args]
-      (focus-menu-item! id target))
-
-    :dialog/fx.show-modal
-    (let [[id] args]
-      (.showModal (el id)))
-
-    :dialog/fx.close
-    (let [[id] args]
-      (.close (el id)))
-
-    :dom/fx.focus
-    (let [[node] args]
-      (some-> node .focus))
-
-    :dom/fx.take-x-theme
-    (let [[id] args]
-      (take-x-theme! id))
-
-    :dom/fx.prevent-default
-    (let [[js-event] args]
-      (.preventDefault js-event))
-
-    (js/console.warn "x-grok-presets: unhandled effect" (pr-str effect))))
-
-;; Dispatch
-
-(defn await-fx? [fx]
-  (= :uf/await (first fx)))
-
-(defn replace-prev-result [form prev-result]
-  (walk/postwalk #(if (= :uf/prev-result %) prev-result %) form))
-
-(defn ^:async execute-effects!
-  "Runs the effects in order. The ones marked `:uf/await` are awaited, and their result is `:uf/prev-result` for the rest."
-  [fxs]
-  (loop [[raw-fx & remaining] fxs
-         prev-result nil]
-    (if-not raw-fx
-      prev-result
-      (let [awaited? (await-fx? raw-fx)
-            result (perform-effect! (replace-prev-result (cond-> raw-fx awaited? (-> rest vec))
-                                                         prev-result))]
-        (recur remaining (if awaited? (await result) prev-result))))))
-
-(defn dispatch!
-  ([actions] (dispatch! actions nil))
-  ([actions replicant-data]
-   (let [uf-data {:uf/uuid (str (random-uuid))
-                  :uf/replicant-data replicant-data}
-         {:uf/keys [db fxs dxs]} (handle-actions @!state uf-data actions)]
-     (reset! !state db)
-     (if (seq fxs)
-       (-> (execute-effects! fxs)
-           (.then (fn [prev-result]
-                    (when (seq dxs)
-                      (dispatch! (replace-prev-result dxs prev-result))))))
-       (when (seq dxs)
-         (dispatch! dxs))))))
-
-(defn event-handler
-  "Replicant's dispatch entry point."
-  [replicant-data actions]
-  (dispatch! actions replicant-data))
-
-;; Entry points
-
-(defn take-over! [e]
-  (.preventDefault e)
-  (.stopImmediatePropagation e))
-
-(defn showing? [id selector]
-  (boolean (some-> (el id) (.matches selector))))
-
-(defn on-grok-button
-  "Takes a click, Enter, or Space on a post's Grok button from X, when the post is found. X's own keydown handler opens Grok without a click."
-  [e]
-  (when-let [post (some-> (grok-button (.-target e)) post-from-button)]
-    (take-over! e)
-    (dispatch! [[:menu/ax.toggle post]])))
-
-(defn on-keydown
-  "Escape closes the menu or the dialog. X cancels Escape for its own shortcuts, so the browser doesn't."
-  [e]
-  (case (.-key e)
-    "Escape" (cond
-               (showing? menu-id ":popover-open") (do (take-over! e)
-                                                       (dispatch! [[:menu/ax.dismiss true]]))
-               (showing? dialog-id "[open]") (do (take-over! e)
-                                                  (dispatch! [[:config/ax.cancel]])))
-    ("Enter" " ") (on-grok-button e)
-    nil))
-
-(defn on-pointerdown
-  "Closes the menu when a pointer goes down outside it. Grok buttons are left to the click."
-  [e]
-  (let [target (.-target e)]
-    (when (and (showing? menu-id ":popover-open")
-               (not (.contains (el menu-id) target))
-               (not (grok-button target)))
-      (dispatch! [[:menu/ax.dismiss false]]))))
-
-(def listeners [["click" on-grok-button]
-                ["keydown" on-keydown]
-                ["pointerdown" on-pointerdown]])
 
 ;; Views
 
@@ -792,38 +670,187 @@
 }
 ")
 
-;; Shell
+;; Entry points
 
-(defn render! [state]
+(defn el [id] (js/document.getElementById id))
+
+(defn take-over! [e]
+  (.preventDefault e)
+  (.stopImmediatePropagation e))
+
+(defn showing? [id selector]
+  (boolean (some-> (el id) (.matches selector))))
+
+(defn on-grok-button
+  "Takes a click, Enter, or Space on a post's Grok button from X, when the post is found. X's own keydown handler opens Grok without a click."
+  [dispatch e]
+  (when-let [post (some-> (grok-button (.-target e)) post-from-button)]
+    (take-over! e)
+    (dispatch [[:menu/ax.toggle post]])))
+
+(defn on-keydown
+  "Escape closes the menu or the dialog. X cancels Escape for its own shortcuts, so the browser doesn't."
+  [dispatch e]
+  (case (.-key e)
+    "Escape" (cond
+               (showing? menu-id ":popover-open") (do (take-over! e)
+                                                       (dispatch [[:menu/ax.dismiss true]]))
+               (showing? dialog-id "[open]") (do (take-over! e)
+                                                  (dispatch [[:config/ax.cancel]])))
+    ("Enter" " ") (on-grok-button dispatch e)
+    nil))
+
+(defn on-pointerdown
+  "Closes the menu when a pointer goes down outside it. Grok buttons are left to the click."
+  [dispatch e]
+  (let [target (.-target e)]
+    (when (and (showing? menu-id ":popover-open")
+               (not (.contains (el menu-id) target))
+               (not (grok-button target)))
+      (dispatch [[:menu/ax.dismiss false]]))))
+
+(defn listeners
+  "The window listeners, dispatching to `dispatch`."
+  [dispatch]
+  [["click" (partial on-grok-button dispatch)]
+   ["keydown" (partial on-keydown dispatch)]
+   ["pointerdown" (partial on-pointerdown dispatch)]])
+
+;; Effects
+
+(defn focus-menu-item!
+  "Focuses the first, last, next, or previous item in the menu."
+  [id target]
+  (let [items (vec (.querySelectorAll (el id) "[role=menuitem]"))
+        n (count items)
+        i (.indexOf items js/document.activeElement)]
+    (when (pos? n)
+      (.focus (items (case target
+                       :first 0
+                       :last (dec n)
+                       :next (mod (inc i) n)
+                       :prev (mod (dec i) n)))))))
+
+(defn take-x-theme!
+  "Copies X's page colors to the root, so the menu matches Default, Dim, and Lights out."
+  [id]
+  (let [body (js/getComputedStyle js/document.body)
+        style (.-style (el id))]
+    (.setProperty style "--paper" (.-backgroundColor body))
+    (.setProperty style "--ink" (.-color body))))
+
+(defn render! [root-id state]
   (r/render (el root-id) (view state)))
 
-(defn uninstall! []
+(defn append-element!
+  "Appends a new `tag` element with `id` to `parent`, and returns it."
+  [parent tag id]
+  (let [element (js/document.createElement tag)]
+    (set! (.-id element) id)
+    (.append parent element)
+    element))
+
+(defn listen! [window-listeners]
+  (set! (.-pezXGrokPresetsListeners js/window) window-listeners)
+  (doseq [[event-type f] window-listeners]
+    (.addEventListener js/window event-type f #js {:capture true})))
+
+(defn unlisten! []
   (doseq [[event-type f] (.-pezXGrokPresetsListeners js/window)]
-    (.removeEventListener js/window event-type f #js {:capture true}))
+    (.removeEventListener js/window event-type f #js {:capture true})))
+
+(defn mount!
+  "Puts the Grok menu on the page and takes X's Grok buttons. Replicant and the listeners dispatch to `dispatch`, and state changes render."
+  [dispatch root-id style-id]
+  (set! (.-textContent (append-element! js/document.head "style" style-id)) css)
+  (append-element! js/document.body "div" root-id)
+  (r/set-dispatch! (fn [replicant-data actions] (dispatch actions replicant-data)))
+  (listen! (listeners dispatch))
+  (add-watch !state ::render (fn [_ _ old new]
+                               (when (not= old new)
+                                 (render! root-id new)))))
+
+(defn unmount!
+  "Gives X its Grok buttons back and removes the Grok menu from the page."
+  [root-id style-id]
+  (unlisten!)
   (some-> (el root-id) .remove)
   (some-> (el style-id) .remove)
   (remove-watch !state ::render))
 
-(defn install! []
-  (uninstall!)
-  (let [style (js/document.createElement "style")
-        root (js/document.createElement "div")]
-    (set! (.-id style) style-id)
-    (set! (.-textContent style) css)
-    (.append js/document.head style)
-    (set! (.-id root) root-id)
-    (.append js/document.body root))
-  (r/set-dispatch! event-handler)
-  (set! (.-pezXGrokPresetsListeners js/window) listeners)
-  (doseq [[event-type f] listeners]
-    (.addEventListener js/window event-type f #js {:capture true}))
-  (add-watch !state ::render (fn [_ _ old new]
-                               (when (not= old new)
-                                 (render! new))))
-  (render! @!state)
-  (dispatch! [[:presets/ax.load]]))
+(defn hide-menu! [id]
+  (let [menu (el id)]
+    (when (.matches menu ":popover-open")
+      (.hidePopover menu))))
 
-(install!)
+(defn perform-effect! [dispatch [effect & [arg :as args]]]
+  (case effect
+    :script/fx.mount (apply mount! dispatch args)
+    :script/fx.unmount (apply unmount! args)
+    :script/fx.render (apply render! args)
+    :storage/fx.load (storage/get arg)
+    :storage/fx.save (apply storage/set! args)
+    :grok/fx.open (let [[component request] args]
+                    (.call (.-_openGrok component) component (clj->js request)))
+    :menu/fx.show (let [[id source] args]
+                    (.showPopover (el id) #js {:source source}))
+    :menu/fx.hide (hide-menu! arg)
+    :menu/fx.focus (apply focus-menu-item! args)
+    :dialog/fx.show-modal (.showModal (el arg))
+    :dialog/fx.close (.close (el arg))
+    :dom/fx.focus (some-> arg .focus)
+    :dom/fx.take-x-theme (take-x-theme! arg)
+    :dom/fx.prevent-default (.preventDefault arg)
+    (js/console.warn "x-grok-presets: unhandled effect" (pr-str effect))))
+
+;; Dispatch
+
+(defn await-fx? [fx]
+  (= :uf/await (first fx)))
+
+(defn replace-prev-result [form prev-result]
+  (walk/postwalk #(if (= :uf/prev-result %) prev-result %) form))
+
+(defn prepared-fx
+  "Returns the effect without its `:uf/await` marker, and with `prev-result` in place of `:uf/prev-result`."
+  [raw-fx prev-result]
+  (replace-prev-result (cond-> raw-fx (await-fx? raw-fx) (-> rest vec))
+                       prev-result))
+
+(defn perform-fx!
+  "Performs the effect. Returns its result when it is awaited, otherwise `prev-result`."
+  [dispatch raw-fx prev-result]
+  (let [result (perform-effect! dispatch (prepared-fx raw-fx prev-result))]
+    (if (await-fx? raw-fx) result prev-result)))
+
+(defn ^:async execute-effects!
+  "Runs the effects in order. The ones marked `:uf/await` are awaited, and their result is `:uf/prev-result` for the rest."
+  [dispatch fxs]
+  (loop [[raw-fx & remaining] fxs
+         prev-result nil]
+    (if raw-fx
+      (recur remaining (cond-> (perform-fx! dispatch raw-fx prev-result)
+                         (await-fx? raw-fx) await))
+      prev-result)))
+
+(defn dispatch!
+  ([actions] (dispatch! actions nil))
+  ([actions replicant-data]
+   (let [uf-data {:uf/uuid (str (random-uuid))
+                  :uf/replicant-data replicant-data}
+         {:uf/keys [db fxs dxs]} (handle-actions @!state uf-data actions)]
+     (reset! !state db)
+     (if (seq fxs)
+       (-> (execute-effects! dispatch! fxs)
+           (.then (fn [prev-result]
+                    (when (seq dxs)
+                      (dispatch! (replace-prev-result dxs prev-result))))))
+       (when (seq dxs)
+         (dispatch! dxs))))))
+
+;; Shell
+
+(dispatch! [[:script/ax.install]])
 
 (comment
   (def sample-preset {:preset/id "summarize"
@@ -837,6 +864,32 @@
                  [:config/ax.save])
   (grok-request {:post/url "https://x.com/pappapez/status/1" :post/id "1"} sample-preset)
   (dispatch! [[:config/ax.open]])
+
+  ;; Install these presets, replacing the saved ones
+  (dispatch! [[:db/ax.assoc :grok/draft
+               [{:preset/id "summarize"
+                 :preset/name "Summarize with context"
+                 :preset/text
+                 "I want to know what this post is about, and I lack the context, so please start with establishing that. Then a summary of the thread, with the context as backdrop. No judging or fact checking, please. Keep it reasonably brief without resorting to short-codes. Plain English."}
+                {:preset/id "swedish"
+                 :preset/name "What's the joke?"
+                 :preset/text
+                 "Explain the context behind this and summarize the post and its thread in a way that I can figure out what the joke is. Keep it reasonably brief without resorting to short-codes. Plain English."}
+                {:preset/id "sources"
+                 :preset/name "Find sources"
+                 :preset/text
+                 "Find the primary sources for what this post says or shows. List them with links."}
+                {:preset/id "fact-check"
+                 :preset/name "Fact-check the claims"
+                 :preset/text
+                 "Fact-check the claims in this post. For each claim, say whether it holds up, and cite your sources. Keep it reasonably brief without resorting to short-codes. Plain English."}
+                {:preset/id "counter"
+                 :preset/name "Provide counterarguments"
+                 :preset/text
+                 "Give the strongest counterarguments to this post, fairly and with sources. Keep it reasonably brief without resorting to short-codes. Plain English."}]]
+              [:config/ax.save]])
+
   (storage/remove! storage-key)
-  (uninstall!)
+  (dispatch! [[:script/ax.uninstall]])
+  (dispatch! [[:script/ax.install]])
   :rcf)
