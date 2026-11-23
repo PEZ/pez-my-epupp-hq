@@ -20,7 +20,7 @@
 			}
 		],
 		"calva.replConnectSequences": [
-			{
+						{
 				"name": "Epupp",
 				"projectType": "scittle",
 				"webSocketPort": 3340,
