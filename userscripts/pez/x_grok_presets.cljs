@@ -21,14 +21,6 @@
 (def dialog-id "pez-x-grok-presets-dialog")
 (def prompt-id "pez-x-grok-presets-prompt")
 
-(def grok-icon-path
-  "The start of the path in X's Grok icon, the same in every UI language."
-  "M12.745 20.54")
-
-(def preset-source
-  "The `source` X gets when a preset opens Grok. X's own post sources make Grok cache its answer per post."
-  "x_grok_presets")
-
 (defonce !state (atom {:grok/presets []
                        :grok/prompt ""
                        :grok/post nil
@@ -42,49 +34,37 @@
            (some #(when (.startsWith % "__reactFiber") %))
            (aget el)))
 
-(defn post-component
-  "Returns the React component of the post `el` is in, the one holding X's `_openGrok`."
+(defn grok-button-props
+  "Returns the props X gives the Grok button `el` is in, the ones holding `analyzePost`, or nil. Looks no further up than the post."
   [el]
   (->> (iterate #(.-return %) (react-fiber el))
-       (take-while some?)
+       (take-while #(and (some? %)
+                         (not= "article" (.-type %))))
        (some (fn [fiber]
-               (let [node (.-stateNode fiber)]
-                 (when (and node (fn? (.-_openGrok node)))
-                   node))))))
+               (let [props (.-memoizedProps fiber)]
+                 (when (and props (fn? (.-analyzePost props)))
+                   props))))))
 
 (defn grok-button
   "Returns the post's Grok button that `target` is in, or nil."
   [target]
   (when-let [button (some-> target (.closest "article button"))]
-    (when (.querySelector button (str "path[d^='" grok-icon-path "']"))
+    (when (grok-button-props button)
       button)))
 
 (defn post-from-button
-  "Returns the post a Grok button belongs to, or nil when X's post component isn't found."
+  "Returns the post a Grok button belongs to, or nil when X's `analyzePost` isn't found."
   [button]
-  (when-let [component (post-component button)]
-    (let [tweet (.. component -props -tweet)]
-      {:post/url (str "https://x.com" (.-permalink tweet))
-       :post/id (.-id_str tweet)
-       :post/focal? (boolean (.. component -props -isFocal))
-       :post/button button
-       :post/component component})))
+  (when-let [props (grok-button-props button)]
+    {:post/url (.. props -tweet -permalink -canonicalUrl)
+     :post/button button
+     :post/analyze (.-analyzePost props)}))
 
 (defn grok-request
-  "Returns what X's `_openGrok` takes: the post's link alone, or a preset's text before it."
-  [{:post/keys [url id focal?]} preset]
-  (if preset
-    {:text (str (string/trim (:preset/text preset)) "\n\n" url)
-     :analysisEntityId id
-     :autoSubmit true
-     :source preset-source}
-    {:text url
-     :analysisEntityId id
-     :autoSubmit true
-     :source (if focal? "post_analysis_details_page" "post_analysis_timeline")
-     :promptMetadata {:promptSource "GROK_ANALYZE"
-                      :action "INPUT"
-                      :properties {:element "BUTTON"}}}))
+  "Returns what X's `analyzePost` takes: the post's link, and a preset's text as the prompt. X sends the prompt, a newline, then the link. Without a prompt X sends the link alone, and Grok reuses its answer for the post. X calls `onWindowOpen` when the Grok panel opens, and sends nothing without one."
+  [{:post/keys [url]} preset]
+  [url (cond-> {:onWindowOpen (constantly nil)}
+         preset (assoc :prompt (string/trim (:preset/text preset))))])
 
 ;; Presets
 
@@ -229,7 +209,7 @@
     (let [[preset] args
           {:grok/keys [post]} state]
       {:uf/fxs [[:menu/fx.hide menu-id]
-                [:grok/fx.open (:post/component post) (grok-request post preset)]]})
+                [:grok/fx.open (:post/analyze post) (grok-request post preset)]]})
 
     :grok/ax.ask-prompt
     (let [{:grok/keys [prompt]} state
@@ -303,8 +283,8 @@
 ;; Views
 
 (def grok-icon
-  [:svg {:viewBox "0 0 33 32" :aria-hidden "true"}
-   [:path {:d "M12.745 20.54l10.97-8.19c.539-.4 1.307-.244 1.564.38 1.349 3.288.746 7.241-1.938 9.955-2.683 2.714-6.417 3.31-9.83 1.954l-3.728 1.745c5.347 3.697 11.84 2.782 15.898-1.324 3.219-3.255 4.216-7.692 3.284-11.693l.008.009c-1.351-5.878.332-8.227 3.782-13.031L33 0l-4.54 4.59v-.014L12.743 20.544m-2.263 1.987c-3.837-3.707-3.175-9.446.1-12.755 2.42-2.449 6.388-3.448 9.852-1.979l3.72-1.737c-.67-.49-1.53-1.017-2.515-1.387-4.455-1.854-9.789-.931-13.41 2.728-3.483 3.523-4.579 8.94-2.697 13.561 1.405 3.454-.899 5.898-3.22 8.364C1.49 30.2.666 31.074 0 32l10.478-9.466"}]])
+  [:svg {:viewBox "0 0 24 24" :aria-hidden "true"}
+   [:path {:d "m9.27 15.28 7.98-5.92c.39-.29.95-.18 1.13.27a6.6 6.6 0 0 1-1.4 7.2 6.5 6.5 0 0 1-7.15 1.42L7.1 19.5a9 9 0 0 0 13.95-9.41h.01c-.98-4.25.24-5.95 2.75-9.42L24 .43l-3.3 3.32v-.01zm-1.65 1.44c-2.79-2.68-2.3-6.83.07-9.22a6.6 6.6 0 0 1 7.17-1.43l2.7-1.26a8.95 8.95 0 0 0-11.58.97 9.1 9.1 0 0 0-1.96 9.8c1.02 2.5-.65 4.27-2.34 6.06-.6.63-1.2 1.26-1.68 1.93z"}]])
 
 (def gear-icon
   [:svg {:viewBox "0 0 24 24" :aria-hidden "true"}
@@ -867,8 +847,8 @@
     :script/fx.render (apply render! args)
     :storage/fx.load (load-stored arg)
     :storage/fx.save (apply storage/set! args)
-    :grok/fx.open (let [[component request] args]
-                    (.call (.-_openGrok component) component (clj->js request)))
+    :grok/fx.open (let [[analyze [url options]] args]
+                    (analyze url (clj->js options)))
     :menu/fx.show (apply show-menu! args)
     :menu/fx.hide (hide-menu! arg)
     :menu/fx.focus (apply focus-menu-item! args)
@@ -939,7 +919,7 @@
                                {:preset/name "Empty" :preset/text "  "}]}
                  {}
                  [:config/ax.save])
-  (grok-request {:post/url "https://x.com/pappapez/status/1" :post/id "1"} sample-preset)
+  (grok-request {:post/url "https://x.com/pappapez/status/1"} sample-preset)
   (dispatch! [[:config/ax.open]])
 
   ;; Install these presets, replacing the saved ones
